@@ -13,6 +13,7 @@ const bundle = esbuild.buildSync({
     contents: `
       export * from './src/engine/contactValidator.ts';
       export * from './src/engine/broadcastStudio.ts';
+      export * from './src/engine/waBridgeClient.ts';
     `,
     resolveDir: cwd,
     loader: 'ts',
@@ -39,6 +40,7 @@ const {
   buildSiapImportWorkbook,
   buildBroadcastQueue,
   buildBroadcastLogWorkbook,
+  extractUniquePhonesToCheck,
   LANDLINK_TARGET_COLUMNS,
   MESSAGE_PRESETS,
 } = mod.exports;
@@ -160,4 +162,32 @@ test('Broadcast queue rendering and wa.me URL generation', () => {
   assert.equal(queue[1].validPhone, false);
   const logWb = buildBroadcastLogWorkbook(queue);
   assert.deepEqual(logWb.SheetNames, ['Laporan_Broadcast_WA']);
+});
+
+test('WA registration status deduplication, Excel export separation, and Broadcast queue gating', () => {
+  const tpl = buildContactTemplateWorkbook();
+  const parsed = parseContactSheetFromBuffer(XLSX.write(tpl, { type: 'array', bookType: 'xlsx' }), 'sample.xlsx');
+  const rep = runContactValidation(parsed, detectColumnsFromHeaders(parsed.headers));
+
+  // Sample has 2 valid rows with same normalized phone 6281234567890
+  const toCheck = extractUniquePhonesToCheck(rep.rows, {});
+  assert.deepEqual(toCheck, ['6281234567890']);
+
+  const alreadyChecked = extractUniquePhonesToCheck(rep.rows, { '6281234567890': 'registered' });
+  assert.deepEqual(alreadyChecked, []);
+
+  const recheckAll = extractUniquePhonesToCheck(rep.rows, { '6281234567890': 'registered' }, true);
+  assert.deepEqual(recheckAll, ['6281234567890']);
+
+  const outWb = buildValidationExcelWorkbook(parsed, rep, { '6281234567890': 'unregistered' });
+  assert.ok(outWb.SheetNames.includes('WA_TIDAK_TERDAFTAR'));
+  const unregRows = XLSX.utils.sheet_to_json(outWb.Sheets.WA_TIDAK_TERDAFTAR, { header: 1 });
+  assert.equal(unregRows.length, 3); // header + 2 rows sharing 6281234567890
+
+  const queue = buildBroadcastQueue(rep.rows, MESSAGE_PRESETS[0].body, {
+    '6281234567890': 'unregistered',
+  });
+  assert.equal(queue[0].waStatus, 'unregistered');
+  assert.equal(queue[0].validPhone, false);
+  assert.equal(queue[0].deliveryState, 'GAGAL_NOMOR');
 });

@@ -1,6 +1,11 @@
 import * as XLSX from 'xlsx';
 
-import { BroadcastQueueItem, CheckedContactRow, ParsedSheetTable } from '../types';
+import {
+  BroadcastQueueItem,
+  CheckedContactRow,
+  ParsedSheetTable,
+  WaRegistrationStatus,
+} from '../types';
 import { normalizePhoneId } from './contactValidator';
 
 export const LANDLINK_TARGET_COLUMNS = [
@@ -239,13 +244,21 @@ export function renderWaTemplate(template: string, row: CheckedContactRow): stri
 export function buildBroadcastQueue(
   rows: CheckedContactRow[],
   template: string,
+  waStatusMap?: Record<string, WaRegistrationStatus>,
 ): BroadcastQueueItem[] {
   return rows.map((row) => {
     const messageText = renderWaTemplate(template, row);
-    const validPhone = row.issueKind === 'valid' && Boolean(row.normalizedPhone);
-    const waUrl = validPhone
-      ? `https://wa.me/${row.normalizedPhone}?text=${encodeURIComponent(messageText)}`
-      : '';
+    const waStatus: WaRegistrationStatus = row.normalizedPhone
+      ? waStatusMap?.[row.normalizedPhone] || 'unchecked'
+      : 'unchecked';
+    const validPhone =
+      row.issueKind === 'valid' &&
+      Boolean(row.normalizedPhone) &&
+      waStatus !== 'unregistered';
+    const waUrl =
+      row.issueKind === 'valid' && Boolean(row.normalizedPhone)
+        ? `https://wa.me/${row.normalizedPhone}?text=${encodeURIComponent(messageText)}`
+        : '';
 
     return {
       id: `row-${row.rowNumber}-${row.pid || row.siteName}`,
@@ -257,11 +270,12 @@ export function buildBroadcastQueue(
       normalizedPhone: row.normalizedPhone,
       rawPhone: row.rawPhone,
       validPhone,
-      reason: row.reason,
+      reason: waStatus === 'unregistered' ? 'Tidak terdaftar di WhatsApp' : row.reason,
       extraVars: row.rawRow,
       messageText,
       waUrl,
-      deliveryState: 'BELUM_DIKIRIM',
+      waStatus,
+      deliveryState: waStatus === 'unregistered' ? 'GAGAL_NOMOR' : 'BELUM_DIKIRIM',
     };
   });
 }

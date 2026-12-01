@@ -1,5 +1,7 @@
 export type ContactIssueKind = 'valid' | 'empty' | 'format';
 
+export type WaRegistrationStatus = 'unchecked' | 'registered' | 'unregistered' | 'error';
+
 export interface ParsedSheetTable {
   fileName: string;
   sheetNames: string[];
@@ -82,5 +84,6 @@ export interface BroadcastQueueItem {
   extraVars: Record<string, string>;
   messageText: string;
   waUrl: string;
+  waStatus?: WaRegistrationStatus;
   deliveryState: DeliveryState;
 }

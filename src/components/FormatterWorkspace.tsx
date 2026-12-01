@@ -66,10 +66,10 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
   };
 
   return (
-    <div className="hub-enter space-y-5">
+    <div className="space-y-5">
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Source & Reference Upload */}
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="hub-stagger-1 hub-card space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-teal-700">
               1. Data Sumber &amp; Referensi Kode RENEWAL
@@ -82,9 +82,9 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
             </p>
           </div>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-teal-500">
+          <label className="hub-btn group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-teal-500 hover:bg-teal-50/40">
             <div className="flex items-center gap-2.5">
-              <FileSpreadsheet className="h-5 w-5 text-teal-700" />
+              <FileSpreadsheet className="h-5 w-5 text-teal-700 transition-transform duration-200 group-hover:scale-110" />
               <div>
                 <p className="text-xs font-bold text-slate-800">
                   {table ? `Aktif: ${table.fileName} (${table.rows.length} baris)` : 'Upload File Data Broadcast (.xlsx / .csv)'}
@@ -92,7 +92,7 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
                 <p className="text-[11px] text-slate-500">Klik bila ingin mengganti sumber data</p>
               </div>
             </div>
-            <span className="rounded-lg bg-teal-950 px-3 py-1 text-[11px] font-bold text-white">
+            <span className="rounded-lg bg-teal-950 px-3 py-1 text-[11px] font-bold text-white transition-colors group-hover:bg-teal-800">
               Pilih File
             </span>
             <input
@@ -106,9 +106,9 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-teal-500">
+          <label className="hub-btn group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-teal-500 hover:bg-teal-50/40">
             <div className="flex items-center gap-2.5">
-              <Database className="h-5 w-5 text-emerald-600" />
+              <Database className="h-5 w-5 text-emerald-600 transition-transform duration-200 group-hover:scale-110" />
               <div>
                 <p className="text-xs font-bold text-slate-800">
                   File Referensi Lookup Name ({refTables.length} file dimuat)
@@ -118,7 +118,7 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
                 </p>
               </div>
             </div>
-            <span className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-[11px] font-bold text-slate-700">
+            <span className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-[11px] font-bold text-slate-700 transition-colors group-hover:border-teal-400">
               <UploadCloud className="mr-1 inline h-3.5 w-3.5" /> Tambah Ref
             </span>
             <input
@@ -135,7 +135,7 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
         </div>
 
         {/* Batch Split Options */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="hub-stagger-2 hub-card flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <div className="space-y-4">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-teal-700">
@@ -155,7 +155,7 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
                   max={2000}
                   value={splitBatchSize}
                   onChange={(e) => setSplitBatchSize(Math.max(0, Number(e.target.value) || 0))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 transition-all focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                 />
                 <span className="mt-1 block text-[10.5px] font-normal text-slate-400">
                   Default 150 baris/sheet (0 = jadikan 1 sheet)
@@ -168,7 +168,7 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
                   type="text"
                   value={batchPrefix}
                   onChange={(e) => setBatchPrefix(e.target.value)}
-                  className="font-mono-lh mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900"
+                  className="font-mono-lh mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 transition-all focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                 />
                 <span className="mt-1 block text-[10.5px] font-normal text-slate-400">
                   Contoh: Batch 2.1, Batch 2.2, dst.
@@ -176,7 +176,7 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
               </label>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-800">
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-800 transition-colors hover:border-teal-400 hover:bg-teal-50/40">
               <input
                 type="checkbox"
                 checked={normalizePhones}
@@ -192,14 +192,14 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
               type="button"
               disabled={!table}
               onClick={handleGenerateExport}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-950 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="hub-btn flex w-full items-center justify-center gap-2 rounded-xl bg-teal-950 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download className="h-4 w-4" />
               Export Excel SIAP_IMPORT ({table ? `${table.rows.length} baris` : 'Belum ada data'})
             </button>
 
             {lastExportMeta && (
-              <p className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+              <p className="hub-pop flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
                 Terexport {lastExportMeta.rows} baris ke {lastExportMeta.sheets} sheet batch (Name cocok: {lastExportMeta.matched}).
               </p>
@@ -209,7 +209,7 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
       </div>
 
       {/* Schema Overview */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="hub-stagger-3 hub-card rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
         <div className="flex items-center gap-2">
           <Layers className="h-4 w-4 text-teal-700" />
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -220,7 +220,7 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
           {LANDLINK_TARGET_COLUMNS.map((col, idx) => (
             <span
               key={col}
-              className="font-mono-lh inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+              className="font-mono-lh inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-300 hover:bg-teal-50/70"
             >
               <span className="text-[10px] text-teal-700">{idx + 1}.</span> {col}
             </span>

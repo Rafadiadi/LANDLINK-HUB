@@ -9,6 +9,7 @@ import {
   ParsedSheetTable,
   PhoneConflictCase,
   ValidationReport,
+  WaRegistrationStatus,
 } from '../types';
 
 export const MIN_PHONE_DIGITS = 9;
@@ -440,9 +441,17 @@ export function compareTwoContactFiles(
   return cases;
 }
 
+function formatWaExportLabel(status: WaRegistrationStatus | undefined): string {
+  if (status === 'registered') return 'Terdaftar WA';
+  if (status === 'unregistered') return 'Tidak Terdaftar WA';
+  if (status === 'error') return 'Gagal Dicek';
+  return 'Belum Dicek';
+}
+
 export function buildValidationExcelWorkbook(
   table: ParsedSheetTable,
   report: ValidationReport,
+  waStatusMap?: Record<string, WaRegistrationStatus>,
 ): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
   const baseHeaders = table.headers.length > 0 ? table.headers : ['No HP', 'Landlord', 'Site'];
@@ -461,15 +470,40 @@ export function buildValidationExcelWorkbook(
     return ws;
   };
 
-  const validRows = report.rows.filter((r) => r.issueKind === 'valid');
+  const validFormatRows = report.rows.filter((r) => r.issueKind === 'valid');
+  const unregisteredWaRows = waStatusMap
+    ? validFormatRows.filter((r) => waStatusMap[r.normalizedPhone] === 'unregistered')
+    : [];
+  const validRows = waStatusMap
+    ? validFormatRows.filter((r) => waStatusMap[r.normalizedPhone] !== 'unregistered')
+    : validFormatRows;
   const formatRows = report.rows.filter((r) => r.issueKind === 'format');
   const emptyRows = report.rows.filter((r) => r.issueKind === 'empty');
 
   XLSX.utils.book_append_sheet(
     wb,
-    makeRows(validRows, ['Nomor_Standar_WA', 'Link_WA'], (r) => [r.normalizedPhone, r.waLink]),
+    makeRows(
+      validRows,
+      ['Nomor_Standar_WA', 'Status_Terdaftar_WA', 'Link_WA'],
+      (r) => [
+        r.normalizedPhone,
+        formatWaExportLabel(waStatusMap?.[r.normalizedPhone]),
+        r.waLink,
+      ],
+    ),
     'VALID',
   );
+  if (unregisteredWaRows.length > 0) {
+    XLSX.utils.book_append_sheet(
+      wb,
+      makeRows(
+        unregisteredWaRows,
+        ['Nomor_Standar_WA', 'Status_Terdaftar_WA', 'Link_WA'],
+        (r) => [r.normalizedPhone, 'Tidak Terdaftar WA', r.waLink],
+      ),
+      'WA_TIDAK_TERDAFTAR',
+    );
+  }
   XLSX.utils.book_append_sheet(
     wb,
     makeRows(formatRows, ['Alasan_Anomali'], (r) => [r.reason]),
