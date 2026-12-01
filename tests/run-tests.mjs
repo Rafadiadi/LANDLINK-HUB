@@ -36,6 +36,8 @@ const {
   compareTwoContactFiles,
   buildContactTemplateWorkbook,
   buildValidationExcelWorkbook,
+  buildCleanedOriginalWorkbook,
+  buildSummaryReportWorkbook,
   buildRenewalNameLookup,
   buildSiapImportWorkbook,
   buildBroadcastQueue,
@@ -190,4 +192,45 @@ test('WA registration status deduplication, Excel export separation, and Broadca
   assert.equal(queue[0].waStatus, 'unregistered');
   assert.equal(queue[0].validPhone, false);
   assert.equal(queue[0].deliveryState, 'GAGAL_NOMOR');
+});
+
+test('Two-output Excel export: Output 1 removes unregistered WA rows, Output 2 summarizes all numbers', () => {
+  const wbIn = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    wbIn,
+    XLSX.utils.aoa_to_sheet([
+      ['Project ID Reference', 'Site Name', 'New Landlord Name', 'Phone Number'],
+      ['PID-1', 'Site A', 'Pak Budi', '081211112222'],
+      ['PID-2', 'Site B', 'Ibu Sari', '081399998888'],
+      ['PID-3', 'Site C', 'Pak Andi', '021123456'],
+    ]),
+    'Kontak',
+  );
+  const parsed = parseContactSheetFromBuffer(XLSX.write(wbIn, { type: 'array', bookType: 'xlsx' }), 'data.xlsx');
+  const rep = runContactValidation(parsed, detectColumnsFromHeaders(parsed.headers));
+  const waMap = {
+    '6281211112222': 'registered',
+    '6281399998888': 'unregistered',
+  };
+
+  // Output 1: cleaned original columns without unregistered WA row (PID-2 removed)
+  const out1 = buildCleanedOriginalWorkbook(parsed, rep, waMap);
+  assert.equal(out1.keptCount, 2);
+  assert.equal(out1.removedCount, 1);
+  assert.deepEqual(out1.workbook.SheetNames, ['Kontak']);
+  const out1Rows = XLSX.utils.sheet_to_json(out1.workbook.Sheets.Kontak, { header: 1 });
+  assert.deepEqual(out1Rows[0], ['Project ID Reference', 'Site Name', 'New Landlord Name', 'Phone Number']);
+  assert.equal(out1Rows.length, 3); // header + PID-1 + PID-3
+  assert.equal(out1Rows[1][0], 'PID-1');
+  assert.equal(out1Rows[2][0], 'PID-3');
+
+  // Output 2: full summary of all numbers valid or invalid
+  const out2 = buildSummaryReportWorkbook(parsed, rep, waMap);
+  assert.equal(out2.SheetNames[0], 'Ringkasan_Statistik');
+  assert.equal(out2.SheetNames[1], 'Semua_Nomor_Ringkasan');
+  const summaryRows = XLSX.utils.sheet_to_json(out2.Sheets.Semua_Nomor_Ringkasan, { header: 1 });
+  assert.equal(summaryRows.length, 4); // header + all 3 rows
+  assert.equal(summaryRows[1][8], 'VALID & TERDAFTAR WA');
+  assert.equal(summaryRows[2][8], 'TIDAK TERDAFTAR WA');
+  assert.equal(summaryRows[3][8], 'TIDAK VALID (FORMAT SALAH)');
 });

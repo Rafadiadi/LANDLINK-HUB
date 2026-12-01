@@ -548,6 +548,163 @@ export function buildValidationExcelWorkbook(
   return wb;
 }
 
+function getFinalSummaryStatus(
+  row: CheckedContactRow,
+  waStatus: WaRegistrationStatus,
+): string {
+  if (row.issueKind === 'empty') return 'TIDAK VALID (KOSONG)';
+  if (row.issueKind === 'format') return 'TIDAK VALID (FORMAT SALAH)';
+  if (waStatus === 'registered') return 'VALID & TERDAFTAR WA';
+  if (waStatus === 'unregistered') return 'TIDAK TERDAFTAR WA';
+  if (waStatus === 'error') return 'FORMAT VALID (GAGAL CEK WA)';
+  return 'FORMAT VALID (BELUM CEK WA)';
+}
+
+/**
+ * Output 1: Original file columns with rows marked as unregistered on WhatsApp removed.
+ */
+export function buildCleanedOriginalWorkbook(
+  table: ParsedSheetTable,
+  report: ValidationReport,
+  waStatusMap: Record<string, WaRegistrationStatus> = {},
+): { workbook: XLSX.WorkBook; keptCount: number; removedCount: number } {
+  const wb = XLSX.utils.book_new();
+  const baseHeaders = table.headers.length > 0 ? table.headers : ['No HP', 'Landlord', 'Site'];
+
+  const keptRows = report.rows.filter((r) => {
+    if (r.issueKind !== 'valid' || !r.normalizedPhone) return true;
+    return waStatusMap[r.normalizedPhone] !== 'unregistered';
+  });
+  const removedCount = report.rows.length - keptRows.length;
+
+  const aoa: string[][] = [
+    baseHeaders,
+    ...keptRows.map((item) => baseHeaders.map((h) => item.rawRow[h] ?? '')),
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  for (let r = 1; r < aoa.length; r += 1) {
+    for (let c = 0; c < baseHeaders.length; c += 1) {
+      const val = aoa[r][c];
+      if (typeof val === 'string' && /^0\d{7,}$/.test(val)) {
+        const addr = XLSX.utils.encode_cell({ r, c });
+        if (ws[addr]) ws[addr].t = 's';
+      }
+    }
+  }
+  ws['!cols'] = baseHeaders.map((h) => ({ wch: Math.max(15, h.length + 3) }));
+
+  const sheetTitle = (table.activeSheet || 'Data_Bersih').slice(0, 31);
+  XLSX.utils.book_append_sheet(wb, ws, sheetTitle);
+
+  return { workbook: wb, keptCount: keptRows.length, removedCount };
+}
+
+/**
+ * Output 2: Full summary workbook showing every number's format & WhatsApp registration status.
+ */
+export function buildSummaryReportWorkbook(
+  table: ParsedSheetTable,
+  report: ValidationReport,
+  waStatusMap: Record<string, WaRegistrationStatus> = {},
+): XLSX.WorkBook {
+  const wb = XLSX.utils.book_new();
+
+  const registeredCount = report.rows.filter(
+    (r) => r.issueKind === 'valid' && waStatusMap[r.normalizedPhone] === 'registered',
+  ).length;
+  const unregisteredCount = report.rows.filter(
+    (r) => r.issueKind === 'valid' && waStatusMap[r.normalizedPhone] === 'unregistered',
+  ).length;
+  const uncheckedCount = report.rows.filter(
+    (r) =>
+      r.issueKind === 'valid' &&
+      waStatusMap[r.normalizedPhone] !== 'registered' &&
+      waStatusMap[r.normalizedPhone] !== 'unregistered',
+  ).length;
+
+  const statsAoa: (string | number)[][] = [
+    ['Parameter Ringkasan', 'Jumlah / Nilai'],
+    ['Nama File Sumber', table.fileName],
+    ['Total Baris Data', report.totalRows],
+    ['Format Nomor Valid (Indonesia)', report.validCount],
+    ['Terdaftar di WhatsApp (Aktif)', registeredCount],
+    ['Tidak Terdaftar di WhatsApp (Dihapus di Output 1)', unregisteredCount],
+    ['Format Valid - Belum Dicek WA', uncheckedCount],
+    ['Format Salah (Merah)', report.formatAnomalyCount],
+    ['Nomor Kosong (Biru)', report.emptyCount],
+    ['Duplikat Nomor HP Parameter Beda', report.conflicts.length],
+  ];
+  const wsStats = XLSX.utils.aoa_to_sheet(statsAoa);
+  wsStats['!cols'] = [{ wch: 46 }, { wch: 28 }];
+  XLSX.utils.book_append_sheet(wb, wsStats, 'Ringkasan_Statistik');
+
+  const allHeader = [
+    'Baris_Asli',
+    'PID',
+    'Site_Name',
+    'Landlord',
+    'Nomor_Asli',
+    'Nomor_Standar_628',
+    'Validitas_Format',
+    'Status_WA',
+    'Status_Akhir',
+    'Keterangan',
+    'Link_wa_me',
+  ];
+  const allAoa: (string | number)[][] = [
+    allHeader,
+    ...report.rows.map((r) => {
+      const waSt: WaRegistrationStatus = r.normalizedPhone
+        ? waStatusMap[r.normalizedPhone] || 'unchecked'
+        : 'unchecked';
+      const formatLabel =
+        r.issueKind === 'valid'
+          ? 'Valid'
+          : r.issueKind === 'format'
+            ? 'Format Salah'
+            : 'Kosong';
+      const waLabel = r.issueKind === 'valid' ? formatWaExportLabel(waSt) : '-';
+      return [
+        r.rowNumber,
+        r.pid || '-',
+        r.siteName || '-',
+        r.landlordName || '-',
+        r.rawPhone || '-',
+        r.normalizedPhone || '-',
+        formatLabel,
+        waLabel,
+        getFinalSummaryStatus(r, waSt),
+        r.reason,
+        r.waLink || '-',
+      ];
+    }),
+  ];
+  const wsAll = XLSX.utils.aoa_to_sheet(allAoa);
+  wsAll['!cols'] = [
+    { wch: 11 },
+    { wch: 16 },
+    { wch: 24 },
+    { wch: 24 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 15 },
+    { wch: 20 },
+    { wch: 28 },
+    { wch: 30 },
+    { wch: 30 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsAll, 'Semua_Nomor_Ringkasan');
+
+  // Append breakdown sheets from validation workbook
+  const detailWb = buildValidationExcelWorkbook(table, report, waStatusMap);
+  for (const name of detailWb.SheetNames) {
+    XLSX.utils.book_append_sheet(wb, detailWb.Sheets[name], name);
+  }
+
+  return wb;
+}
+
 export function buildContactTemplateWorkbook(): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
   const headers = [

@@ -26,8 +26,9 @@ import {
 } from 'lucide-react';
 
 import {
+  buildCleanedOriginalWorkbook,
   buildContactTemplateWorkbook,
-  buildValidationExcelWorkbook,
+  buildSummaryReportWorkbook,
   compareTwoContactFiles,
   detectColumnsFromHeaders,
   inspectPhoneCell,
@@ -120,6 +121,7 @@ export default function ValidatorWorkspace({
     status: WaRegistrationStatus;
     note: string;
   } | null>(null);
+  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
   const stopAutoRef = useRef(false);
 
   const refreshBridgeStatus = async (urlOverride?: string) => {
@@ -202,10 +204,42 @@ export default function ValidatorWorkspace({
     setErrorMsg(null);
   };
 
-  const handleExportValidationExcel = () => {
+  const getOutputStem = (fileName: string) => fileName.replace(/\.[^.]+$/, '') || 'LANDLINK_Kontak';
+
+  const handleExportOutput1 = () => {
     if (!activeTable || !report) return;
-    const wb = buildValidationExcelWorkbook(activeTable, report, waStatusMap);
-    XLSX.writeFile(wb, 'LANDLINK_Hasil_Cek_Kontak.xlsx');
+    const stem = getOutputStem(activeTable.fileName);
+    const res = buildCleanedOriginalWorkbook(activeTable, report, waStatusMap);
+    XLSX.writeFile(res.workbook, `${stem}_1_ASLI_BERSIH.xlsx`);
+    setExportFeedback(
+      `Output 1 terdownload: ${res.keptCount} baris dipertahankan (${res.removedCount} nomor Tidak Terdaftar WA dihilangkan).`,
+    );
+  };
+
+  const handleExportOutput2 = () => {
+    if (!activeTable || !report) return;
+    const stem = getOutputStem(activeTable.fileName);
+    const wb = buildSummaryReportWorkbook(activeTable, report, waStatusMap);
+    XLSX.writeFile(wb, `${stem}_2_RINGKASAN_VALIDASI.xlsx`);
+    setExportFeedback(
+      `Output 2 terdownload: Ringkasan lengkap ${report.totalRows} nomor (valid / tidak terdaftar / format salah / kosong).`,
+    );
+  };
+
+  const handleExportBothOutputs = () => {
+    if (!activeTable || !report) return;
+    const stem = getOutputStem(activeTable.fileName);
+    const res1 = buildCleanedOriginalWorkbook(activeTable, report, waStatusMap);
+    const wb2 = buildSummaryReportWorkbook(activeTable, report, waStatusMap);
+
+    XLSX.writeFile(res1.workbook, `${stem}_1_ASLI_BERSIH.xlsx`);
+    setTimeout(() => {
+      XLSX.writeFile(wb2, `${stem}_2_RINGKASAN_VALIDASI.xlsx`);
+    }, 260);
+
+    setExportFeedback(
+      `2 Output terdownload: (1) File Asli Bersih (${res1.keptCount} baris, ${res1.removedCount} tidak terdaftar dihapus) & (2) Ringkasan Validasi (${report.totalRows} baris).`,
+    );
   };
 
   const waStats = useMemo(() => {
@@ -937,14 +971,39 @@ export default function ValidatorWorkspace({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleExportValidationExcel}
-              className="hub-btn inline-flex items-center gap-1.5 rounded-xl bg-teal-950 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-teal-800"
-            >
-              <FileSpreadsheet className="h-4 w-4" /> Export Excel (VALID / MERAH / BIRU)
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportBothOutputs}
+                className="hub-btn inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
+              >
+                <Download className="h-4 w-4" /> Download 2 Output Excel
+              </button>
+              <button
+                type="button"
+                onClick={handleExportOutput1}
+                className="hub-btn inline-flex items-center gap-1.5 rounded-xl bg-teal-950 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-teal-800"
+                title="File format asli dengan nomor Tidak Terdaftar WA langsung dihilangkan"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" /> 1. Asli Bersih (-{waStats.unregistered})
+              </button>
+              <button
+                type="button"
+                onClick={handleExportOutput2}
+                className="hub-btn inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 hover:border-teal-400 hover:bg-teal-50"
+                title="Ringkasan semua nomor valid atau tidaknya"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-teal-700" /> 2. Ringkasan Validasi
+              </button>
+            </div>
           </div>
+
+          {exportFeedback && (
+            <p className="hub-pop flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {exportFeedback}
+            </p>
+          )}
 
           {/* Sub-view Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-3">

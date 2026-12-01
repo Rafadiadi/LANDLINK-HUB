@@ -215,7 +215,13 @@ export default function App() {
               onLoadedTable={handleLoadedTable}
             />
           )}
-          {activeTab === 'formatter' && <FormatterWorkspace activeTable={activeTable} />}
+          {activeTab === 'formatter' && (
+            <FormatterWorkspace
+              activeTable={activeTable}
+              phoneCol={activeCols?.phoneCol ?? null}
+              waStatusMap={waStatusMap}
+            />
+          )}
           {activeTab === 'broadcast' && (
             <BroadcastStudioWorkspace
               report={report}

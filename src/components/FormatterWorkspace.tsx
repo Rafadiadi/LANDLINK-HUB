@@ -9,28 +9,36 @@ import {
   UploadCloud,
 } from 'lucide-react';
 
-import { parseContactSheetFromBuffer } from '../engine/contactValidator';
+import { detectColumnsFromHeaders, normalizePhoneId, parseContactSheetFromBuffer } from '../engine/contactValidator';
 import {
   buildRenewalNameLookup,
   buildSiapImportWorkbook,
   LANDLINK_TARGET_COLUMNS,
 } from '../engine/broadcastStudio';
-import { ParsedSheetTable } from '../types';
+import { ParsedSheetTable, WaRegistrationStatus } from '../types';
 
 interface FormatterWorkspaceProps {
   activeTable: ParsedSheetTable | null;
+  phoneCol?: string | null;
+  waStatusMap?: Record<string, WaRegistrationStatus>;
 }
 
-export default function FormatterWorkspace({ activeTable }: FormatterWorkspaceProps) {
+export default function FormatterWorkspace({
+  activeTable,
+  phoneCol,
+  waStatusMap,
+}: FormatterWorkspaceProps) {
   const [localTable, setLocalTable] = useState<ParsedSheetTable | null>(null);
   const [refTables, setRefTables] = useState<ParsedSheetTable[]>([]);
   const [splitBatchSize, setSplitBatchSize] = useState(150);
   const [batchPrefix, setBatchPrefix] = useState('Batch 2.');
   const [normalizePhones, setNormalizePhones] = useState(true);
+  const [excludeUnregisteredWa, setExcludeUnregisteredWa] = useState(true);
   const [lastExportMeta, setLastExportMeta] = useState<{
     rows: number;
     matched: number;
     sheets: number;
+    removed: number;
   } | null>(null);
 
   const table = localTable ?? activeTable;
@@ -53,14 +61,33 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
 
   const handleGenerateExport = () => {
     if (!table) return;
+    const effectivePhoneCol =
+      (!localTable && phoneCol) || detectColumnsFromHeaders(table.headers).phoneCol;
+    let filteredTable = table;
+    let removed = 0;
+
+    if (excludeUnregisteredWa && waStatusMap && effectivePhoneCol) {
+      const kept = table.rows.filter((row) => {
+        const norm = normalizePhoneId(row[effectivePhoneCol] ?? '');
+        return !norm || waStatusMap[norm] !== 'unregistered';
+      });
+      removed = table.rows.length - kept.length;
+      filteredTable = { ...table, rows: kept };
+    }
+
     const lookup = refTables.length > 0 ? buildRenewalNameLookup(refTables) : undefined;
-    const res = buildSiapImportWorkbook(table, {
+    const res = buildSiapImportWorkbook(filteredTable, {
       lookup,
       splitBatchSize,
       batchPrefix,
       normalizePhonesTo62: normalizePhones,
     });
-    setLastExportMeta({ rows: res.totalRows, matched: res.matchedNameCount, sheets: res.sheetCount });
+    setLastExportMeta({
+      rows: res.totalRows,
+      matched: res.matchedNameCount,
+      sheets: res.sheetCount,
+      removed,
+    });
     const stem = table.fileName.replace(/\.[^.]+$/, '');
     XLSX.writeFile(res.workbook, `${stem}_SIAP_IMPORT.xlsx`);
   };
@@ -185,6 +212,16 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
               />
               Seragamkan kolom Phone Number menjadi awalan 628xxx (aman dari hilang nol)
             </label>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-800 transition-colors hover:border-teal-400 hover:bg-teal-50/40">
+              <input
+                type="checkbox"
+                checked={excludeUnregisteredWa}
+                onChange={(e) => setExcludeUnregisteredWa(e.target.checked)}
+                className="h-4 w-4 accent-teal-700"
+              />
+              Hilangkan otomatis baris yang terdeteksi Tidak Terdaftar WA
+            </label>
           </div>
 
           <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
@@ -201,7 +238,7 @@ export default function FormatterWorkspace({ activeTable }: FormatterWorkspacePr
             {lastExportMeta && (
               <p className="hub-pop flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
-                Terexport {lastExportMeta.rows} baris ke {lastExportMeta.sheets} sheet batch (Name cocok: {lastExportMeta.matched}).
+                Terexport {lastExportMeta.rows} baris ke {lastExportMeta.sheets} sheet batch (Name cocok: {lastExportMeta.matched}{lastExportMeta.removed > 0 ? `, dihapus ${lastExportMeta.removed} nomor non-WA` : ''}).
               </p>
             )}
           </div>
