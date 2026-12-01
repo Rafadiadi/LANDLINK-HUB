@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+
+const cwd = process.cwd();
+const require = createRequire(path.join(cwd, 'package.json'));
+const esbuild = require('esbuild');
+const XLSX = require('xlsx');
+
+const bundle = esbuild.buildSync({
+  stdin: {
+    contents: `
+      export * from './src/engine/contactValidator.ts';
+      export * from './src/engine/broadcastStudio.ts';
+    `,
+    resolveDir: cwd,
+    loader: 'ts',
+  },
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  write: false,
+});
+
+const mod = { exports: {} };
+new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(require, mod, mod.exports);
+
+const {
+  normalizePhoneId,
+  inspectPhoneCell,
+  detectColumnsFromHeaders,
+  parseContactSheetFromBuffer,
+  runContactValidation,
+  compareTwoContactFiles,
+  buildContactTemplateWorkbook,
+  buildValidationExcelWorkbook,
+  buildRenewalNameLookup,
+  buildSiapImportWorkbook,
+  buildBroadcastQueue,
+  buildBroadcastLogWorkbook,
+  LANDLINK_TARGET_COLUMNS,
+  MESSAGE_PRESETS,
+} = mod.exports;
+
+test('Phone normalization & Indonesian WA format validation', () => {
+  assert.equal(normalizePhoneId('0812-3456-7890'), '6281234567890');
+  assert.equal(normalizePhoneId('https://wa.me/6281312345678'), '6281312345678');
+  assert.equal(normalizePhoneId('8123456789.0'), '628123456789');
+
+  assert.equal(inspectPhoneCell('').kind, 'empty');
+  assert.equal(inspectPhoneCell('-').kind, 'empty');
+  assert.equal(inspectPhoneCell('08123456').kind, 'format'); // < 9 digits
+  assert.equal(inspectPhoneCell('08123456789 / 081345').kind, 'format'); // multi number
+  assert.equal(inspectPhoneCell('0211234567').kind, 'format'); // non-mobile prefix
+  assert.equal(inspectPhoneCell('081234567890').kind, 'valid');
+  assert.equal(inspectPhoneCell('6281234567890').normalized, '6281234567890');
+});
+
+test('Contact validation, within-file conflicts, and 3-sheet Excel export', () => {
+  const tpl = buildContactTemplateWorkbook();
+  const buf = XLSX.write(tpl, { type: 'array', bookType: 'xlsx' });
+  const parsed = parseContactSheetFromBuffer(buf, 'sample.xlsx');
+  const cols = detectColumnsFromHeaders(parsed.headers);
+  assert.equal(cols.phoneCol, 'Phone Number');
+  assert.equal(cols.landlordCol, 'New Landlord Name');
+  assert.equal(cols.siteCol, 'Site Name');
+
+  const rep = runContactValidation(parsed, cols);
+  assert.equal(rep.totalRows, 3);
+  assert.equal(rep.validCount, 2);
+  assert.equal(rep.formatAnomalyCount, 1);
+  assert.equal(rep.conflicts.length, 1);
+  assert.equal(rep.conflicts[0].kodeKasus, 'PHONE_SAMA_SEMUA_LAIN_BEDA');
+  assert.equal(rep.conflicts[0].urgensi, 'TINGGI');
+
+  const outWb = buildValidationExcelWorkbook(parsed, rep);
+  assert.deepEqual(outWb.SheetNames, [
+    'VALID',
+    'MERAH_FORMAT_SALAH',
+    'BIRU_KOSONG',
+    'Konflik_Nomor_Sama',
+  ]);
+});
+
+test('Compare two contact workbooks distinguishes multi-site vs landlord mismatch', () => {
+  const makeTable = (rows, name) => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([['Phone Number', 'Landlord Name', 'Site Name'], ...rows]),
+      'Sheet1',
+    );
+    return parseContactSheetFromBuffer(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }), name);
+  };
+
+  const t1 = makeTable(
+    [
+      ['081211112222', 'Budi', 'Site A'],
+      ['081399998888', 'Sari', 'Site X'],
+    ],
+    'f1.xlsx',
+  );
+  const t2 = makeTable(
+    [
+      ['6281211112222', 'Budi', 'Site B'], // same landlord, diff site -> INFO
+      ['6281399998888', 'Andi', 'Site X'], // diff landlord, same site -> SEDANG
+    ],
+    'f2.xlsx',
+  );
+  const c1 = detectColumnsFromHeaders(t1.headers);
+  const c2 = detectColumnsFromHeaders(t2.headers);
+  const cases = compareTwoContactFiles(t1, c1, t2, c2);
+  assert.equal(cases.length, 2);
+  assert.equal(cases[0].kodeKasus, 'PHONE_SAMA_SITE_BEDA');
+  assert.equal(cases[1].kodeKasus, 'PHONE_SAMA_LANDLORD_BEDA');
+});
+
+test('18-column SIAP_IMPORT formatter, RENEWAL Name lookup, and multi-sheet batch splitter', () => {
+  const refWb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    refWb,
+    XLSX.utils.aoa_to_sheet([
+      ['Name', 'Project ID Reference', 'Site Name'],
+      ['RENEWAL-25-001', '21TS08B0001', 'CONTOH SITE SUMEDANG'],
+    ]),
+    'Ref',
+  );
+  const refTbl = parseContactSheetFromBuffer(XLSX.write(refWb, { type: 'array', bookType: 'xlsx' }), 'ref.xlsx');
+  const lookup = buildRenewalNameLookup([refTbl]);
+
+  const tpl = buildContactTemplateWorkbook();
+  const mainTbl = parseContactSheetFromBuffer(XLSX.write(tpl, { type: 'array', bookType: 'xlsx' }), 'main.xlsx');
+
+  const out = buildSiapImportWorkbook(mainTbl, {
+    lookup,
+    splitBatchSize: 2,
+    batchPrefix: 'Batch 2.',
+    normalizePhonesTo62: true,
+  });
+
+  assert.equal(out.sheetCount, 2);
+  assert.equal(out.matchedNameCount, 1);
+  assert.deepEqual(out.workbook.SheetNames, ['Batch 2.1', 'Batch 2.2']);
+  const s1 = XLSX.utils.sheet_to_json(out.workbook.Sheets['Batch 2.1'], { header: 1 });
+  assert.deepEqual(s1[0], [...LANDLINK_TARGET_COLUMNS]);
+  assert.equal(s1[1][2], 'RENEWAL-25-001');
+  assert.equal(s1[1][17], 'Batch 2.1');
+});
+
+test('Broadcast queue rendering and wa.me URL generation', () => {
+  const tpl = buildContactTemplateWorkbook();
+  const parsed = parseContactSheetFromBuffer(XLSX.write(tpl, { type: 'array', bookType: 'xlsx' }), 'sample.xlsx');
+  const rep = runContactValidation(parsed, detectColumnsFromHeaders(parsed.headers));
+  const queue = buildBroadcastQueue(rep.rows, MESSAGE_PRESETS[0].body);
+  assert.equal(queue.length, 3);
+  assert.equal(queue[0].validPhone, true);
+  assert.ok(queue[0].waUrl.startsWith('https://wa.me/6281234567890?text='));
+  assert.ok(queue[0].messageText.includes('CONTOH SITE SUMEDANG'));
+  assert.equal(queue[1].validPhone, false);
+  const logWb = buildBroadcastLogWorkbook(queue);
+  assert.deepEqual(logWb.SheetNames, ['Laporan_Broadcast_WA']);
+});
