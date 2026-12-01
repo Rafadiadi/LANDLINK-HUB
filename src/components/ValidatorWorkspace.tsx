@@ -210,9 +210,9 @@ export default function ValidatorWorkspace({
     if (!activeTable || !report) return;
     const stem = getOutputStem(activeTable.fileName);
     const res = buildCleanedOriginalWorkbook(activeTable, report, waStatusMap);
-    XLSX.writeFile(res.workbook, `${stem}_1_ASLI_BERSIH.xlsx`);
+    XLSX.writeFile(res.workbook, `${stem}_1_SIAP_IMPORT_LEM.xlsx`);
     setExportFeedback(
-      `Output 1 terdownload: ${res.keptCount} baris dipertahankan (${res.removedCount} nomor Tidak Terdaftar WA dihilangkan).`,
+      `Output 1 terdownload (18 kolom baku LEM 1.0): ${res.keptCount} baris dipertahankan (${res.removedCount} nomor Tidak Terdaftar WA dihilangkan).`,
     );
   };
 
@@ -232,13 +232,13 @@ export default function ValidatorWorkspace({
     const res1 = buildCleanedOriginalWorkbook(activeTable, report, waStatusMap);
     const wb2 = buildSummaryReportWorkbook(activeTable, report, waStatusMap);
 
-    XLSX.writeFile(res1.workbook, `${stem}_1_ASLI_BERSIH.xlsx`);
+    XLSX.writeFile(res1.workbook, `${stem}_1_SIAP_IMPORT_LEM.xlsx`);
     setTimeout(() => {
       XLSX.writeFile(wb2, `${stem}_2_RINGKASAN_VALIDASI.xlsx`);
     }, 260);
 
     setExportFeedback(
-      `2 Output terdownload: (1) File Asli Bersih (${res1.keptCount} baris, ${res1.removedCount} tidak terdaftar dihapus) & (2) Ringkasan Validasi (${report.totalRows} baris).`,
+      `2 Output terdownload: (1) File Siap Import LEM 1.0 (${res1.keptCount} baris, ${res1.removedCount} tidak terdaftar dihapus) & (2) Ringkasan Validasi (${report.totalRows} baris).`,
     );
   };
 
@@ -983,9 +983,9 @@ export default function ValidatorWorkspace({
                 type="button"
                 onClick={handleExportOutput1}
                 className="hub-btn inline-flex items-center gap-1.5 rounded-xl bg-teal-950 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-teal-800"
-                title="File format asli dengan nomor Tidak Terdaftar WA langsung dihilangkan"
+                title="Format 18 kolom baku LEM 1.0 + tanggal Excel asli, nomor Tidak Terdaftar WA dihilangkan"
               >
-                <FileSpreadsheet className="h-3.5 w-3.5" /> 1. Asli Bersih (-{waStats.unregistered})
+                <FileSpreadsheet className="h-3.5 w-3.5" /> 1. Siap Import LEM (-{waStats.unregistered})
               </button>
               <button
                 type="button"

@@ -66,6 +66,157 @@ const PID_KEYWORDS = [
 
 const REGIONAL_KEYWORDS = ['region', 'regional', 'area'];
 
+/**
+ * Exact 18-column schema & order required by LEM 1.0 / Land-Link import.
+ */
+export const LANDLINK_LEM_STANDARD_COLUMNS = [
+  'Workflow State',
+  'Name',
+  'Project ID Reference',
+  'Site Name',
+  'Area',
+  'Region',
+  'Renewal Start Date',
+  'Renewal End Date',
+  'New Lease Price/DPP',
+  'Kategori Lahan',
+  'New Landlord Name',
+  'NIK',
+  'Phone Number',
+  'Religion',
+  'Date of Birthday',
+  'Last Education',
+  'Remark Broadcast',
+  'Batch',
+] as const;
+
+const JUNK_DATE_STRINGS = new Set([
+  '',
+  '0',
+  '0-jan-00',
+  '00:00:00',
+  '1111-11-11',
+  '1111-11-11 00:00:00',
+  'nan',
+  'nat',
+  'none',
+  '-',
+]);
+
+const MONTH_MAP: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  mei: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  agu: 8,
+  ags: 8,
+  sep: 9,
+  oct: 10,
+  okt: 10,
+  nov: 11,
+  dec: 12,
+  des: 12,
+};
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function excelSerialToIsoDate(serial: number): string | null {
+  if (!Number.isFinite(serial) || serial < 19000 || serial > 90000) return null;
+  const parsed = XLSX.SSF.parse_date_code(serial);
+  if (!parsed || parsed.y < 1900 || parsed.m < 1 || parsed.m > 12 || parsed.d < 1 || parsed.d > 31) {
+    return null;
+  }
+  return `${parsed.y}-${pad2(parsed.m)}-${pad2(parsed.d)}`;
+}
+
+function isoDateToExcelSerial(iso: string): number | null {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (y < 1900 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const utc = Date.UTC(y, mo - 1, d);
+  const check = new Date(utc);
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== mo || check.getUTCDate() !== d) {
+    return null;
+  }
+  return Math.round((utc - Date.UTC(1899, 11, 30)) / 86400000);
+}
+
+function parseToIsoDate(raw: unknown, twoDigitYearPivot = 26): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') return excelSerialToIsoDate(raw);
+  const s = String(raw).trim();
+  if (!s || JUNK_DATE_STRINGS.has(s.toLowerCase())) return null;
+
+  if (/^\d{4,5}(\.\d+)?$/.test(s)) {
+    const num = Number(s);
+    if (num >= 19000 && num <= 90000) return excelSerialToIsoDate(num);
+  }
+
+  // YYYY-MM-DD or YYYY/MM/DD
+  const isoMatch = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    const cand = `${isoMatch[1]}-${pad2(Number(isoMatch[2]))}-${pad2(Number(isoMatch[3]))}`;
+    return isoDateToExcelSerial(cand) ? cand : null;
+  }
+
+  // DD-MMM-YY or DD-MMM-YYYY (e.g., 18-Nov-26 or 10-Nov-1970)
+  const monMatch = s.match(/^(\d{1,2})[-/\s]([a-zA-Z]{3})[-/\s](\d{2,4})$/);
+  if (monMatch) {
+    const d = Number(monMatch[1]);
+    const m = MONTH_MAP[monMatch[2].toLowerCase()];
+    let y = Number(monMatch[3]);
+    if (monMatch[3].length === 2) {
+      y = y > twoDigitYearPivot ? 1900 + y : 2000 + y;
+    }
+    if (m) {
+      const cand = `${y}-${pad2(m)}-${pad2(d)}`;
+      return isoDateToExcelSerial(cand) ? cand : null;
+    }
+  }
+
+  // DD/MM/YYYY or DD-MM-YYYY
+  const dmyMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmyMatch) {
+    const cand = `${dmyMatch[3]}-${pad2(Number(dmyMatch[2]))}-${pad2(Number(dmyMatch[1]))}`;
+    return isoDateToExcelSerial(cand) ? cand : null;
+  }
+
+  return null;
+}
+
+function extractDobFromNik(nikVal: string): string | null {
+  const digits = nikVal.replace(/\D/g, '');
+  if (digits.length !== 16) return null;
+  let dd = Number(digits.slice(6, 8));
+  const mm = Number(digits.slice(8, 10));
+  const yy = Number(digits.slice(10, 12));
+  if (dd > 40) dd -= 40;
+  const year = yy > 26 ? 1900 + yy : 2000 + yy;
+  const cand = `${year}-${pad2(mm)}-${pad2(dd)}`;
+  return isoDateToExcelSerial(cand) ? cand : null;
+}
+
+function normalizeNikString(raw: string): string {
+  let s = raw.trim();
+  if (!s || ['nan', 'none', '-'].includes(s.toLowerCase())) return '';
+  if (/^\d+\.0+$/.test(s)) s = s.split('.')[0];
+  const compact = s.replace(/\s+/g, '');
+  if (/^\d+$/.test(compact) && compact.length < 16) {
+    return compact.padStart(16, '0');
+  }
+  return compact;
+}
+
 function normalizeWs(s: unknown): string {
   return String(s ?? '')
     .trim()
@@ -207,12 +358,12 @@ export function parseContactSheetFromBuffer(
   fileName: string,
   preferredSheet?: string,
 ): ParsedSheetTable {
-  const wb = XLSX.read(buffer, { type: 'array', raw: false });
+  const wb = XLSX.read(buffer, { type: 'array', cellNF: true, cellDates: false });
   const sheetNames = wb.SheetNames;
   const activeSheet =
     preferredSheet && sheetNames.includes(preferredSheet) ? preferredSheet : sheetNames[0];
   const ws = wb.Sheets[activeSheet];
-  const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
+  const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', raw: false });
 
   if (aoa.length === 0) {
     return { fileName, sheetNames, activeSheet, headerRowIndex: 0, headers: [], rows: [] };
@@ -239,6 +390,7 @@ export function parseContactSheetFromBuffer(
     return c === 0 ? base : `${base} (${c + 1})`;
   });
 
+  const range = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : null;
   const rows: Record<string, string>[] = [];
   for (let r = headerRowIndex + 1; r < aoa.length; r += 1) {
     const rawRow = aoa[r] || [];
@@ -246,7 +398,28 @@ export function parseContactSheetFromBuffer(
     if (!hasAny) continue;
     const obj: Record<string, string> = {};
     headers.forEach((h, cIdx) => {
-      obj[h] = String(rawRow[cIdx] ?? '').trim();
+      const sheetRow = range ? range.s.r + r : r;
+      const sheetCol = range ? range.s.c + cIdx : cIdx;
+      const addr = XLSX.utils.encode_cell({ r: sheetRow, c: sheetCol });
+      const cell = ws[addr] as XLSX.CellObject | undefined;
+      let val = String(rawRow[cIdx] ?? '').trim();
+
+      if (cell && cell.t === 'n' && typeof cell.v === 'number') {
+        const isDateColHeader = /date|birthday|tanggal/i.test(h);
+        const isDateFmt = Boolean(cell.z && XLSX.SSF.is_date(String(cell.z)));
+        if ((isDateFmt || isDateColHeader) && cell.v >= 19000 && cell.v <= 90000) {
+          const iso = excelSerialToIsoDate(cell.v);
+          if (iso) val = iso;
+        } else if (isDateFmt && cell.v === 0) {
+          val = '';
+        } else if (Number.isInteger(cell.v) && Math.abs(cell.v) <= Number.MAX_SAFE_INTEGER) {
+          val = String(cell.v);
+        }
+      } else if (val.toLowerCase() === '0-jan-00') {
+        val = '';
+      }
+
+      obj[h] = val;
     });
     rows.push(obj);
   }
@@ -560,8 +733,34 @@ function getFinalSummaryStatus(
   return 'FORMAT VALID (BELUM CEK WA)';
 }
 
+function resolveSourceColumnsForLem(
+  headers: string[],
+  aliases: string[],
+): string[] {
+  const matches: string[] = [];
+  const addIfPresent = (h: string | undefined) => {
+    if (h && !matches.includes(h)) matches.push(h);
+  };
+  for (const alias of aliases) {
+    const normAlias = stripNonAlnum(alias);
+    for (const h of headers) {
+      // Also match duplicate suffixed headers like "New Lease Price/DPP (2)"
+      const baseH = h.replace(/\s*\(\d+\)$/, '');
+      if (stripNonAlnum(baseH) === normAlias) addIfPresent(h);
+    }
+  }
+  if (matches.length > 0) return matches;
+  for (const alias of aliases) {
+    const normAlias = stripNonAlnum(alias);
+    for (const h of headers) {
+      if (stripNonAlnum(h).includes(normAlias)) addIfPresent(h);
+    }
+  }
+  return matches;
+}
+
 /**
- * Output 1: Original file columns with rows marked as unregistered on WhatsApp removed.
+ * Output 1: Standardized 18-column LEM 1.0 workbook with rows marked as unregistered on WhatsApp removed.
  */
 export function buildCleanedOriginalWorkbook(
   table: ParsedSheetTable,
@@ -569,7 +768,7 @@ export function buildCleanedOriginalWorkbook(
   waStatusMap: Record<string, WaRegistrationStatus> = {},
 ): { workbook: XLSX.WorkBook; keptCount: number; removedCount: number } {
   const wb = XLSX.utils.book_new();
-  const baseHeaders = table.headers.length > 0 ? table.headers : ['No HP', 'Landlord', 'Site'];
+  const targetHeaders = [...LANDLINK_LEM_STANDARD_COLUMNS];
 
   const keptRows = report.rows.filter((r) => {
     if (r.issueKind !== 'valid' || !r.normalizedPhone) return true;
@@ -577,25 +776,106 @@ export function buildCleanedOriginalWorkbook(
   });
   const removedCount = report.rows.length - keptRows.length;
 
-  const aoa: string[][] = [
-    baseHeaders,
-    ...keptRows.map((item) => baseHeaders.map((h) => item.rawRow[h] ?? '')),
-  ];
+  const colCandidates = new Map<string, string[]>();
+  for (const target of targetHeaders) {
+    const aliases =
+      target === 'Name'
+        ? ['Name', 'Renewal ID']
+        : target === 'Project ID Reference'
+          ? ['Project ID Reference', 'PID', 'Project ID']
+          : target === 'Site Name'
+            ? ['Site Name', 'Nama Site', 'SiteName']
+            : target === 'Region'
+              ? ['Region', 'Regional']
+              : target === 'New Landlord Name'
+                ? ['New Landlord Name', 'Landlord Name', 'Landlord', 'Nama Landlord']
+                : target === 'Phone Number'
+                  ? ['Phone Number', 'LL CONTACT NUMBER 1', 'No HP', 'Phone']
+                  : target === 'Remark Broadcast'
+                    ? ['Remark Broadcast']
+                    : [target];
+    colCandidates.set(target, resolveSourceColumnsForLem(table.headers, aliases));
+  }
+
+  const pickVal = (rawRow: Record<string, string>, target: string): string => {
+    const cols = colCandidates.get(target) || [];
+    for (const c of cols) {
+      const v = (rawRow[c] ?? '').trim();
+      if (v) return v;
+    }
+    return '';
+  };
+
+  const aoa: (string | number)[][] = [targetHeaders];
+  const cellOverrides: { r: number; c: number; cell: XLSX.CellObject }[] = [];
+
+  keptRows.forEach((item, idx) => {
+    const r = idx + 1;
+    const nikClean = normalizeNikString(pickVal(item.rawRow, 'NIK'));
+
+    const rowArr: (string | number)[] = targetHeaders.map((target, c) => {
+      const rawVal = pickVal(item.rawRow, target);
+
+      if (target === 'NIK') {
+        if (nikClean) {
+          cellOverrides.push({ r, c, cell: { t: 's', v: nikClean, z: '@' } });
+        }
+        return nikClean;
+      }
+
+      if (target === 'Phone Number') {
+        const phoneOut = rawVal || item.rawPhone || item.normalizedPhone || '-';
+        cellOverrides.push({ r, c, cell: { t: 's', v: phoneOut, z: '@' } });
+        return phoneOut;
+      }
+
+      if (target === 'Renewal Start Date' || target === 'Renewal End Date') {
+        const iso = parseToIsoDate(rawVal, 49);
+        const serial = iso ? isoDateToExcelSerial(iso) : null;
+        if (serial !== null) {
+          cellOverrides.push({ r, c, cell: { t: 'n', v: serial, z: 'yyyy-mm-dd' } });
+          return serial;
+        }
+        return rawVal;
+      }
+
+      if (target === 'Date of Birthday') {
+        const iso = parseToIsoDate(rawVal, 26) || (nikClean ? extractDobFromNik(nikClean) : null);
+        const serial = iso ? isoDateToExcelSerial(iso) : null;
+        if (serial !== null) {
+          cellOverrides.push({ r, c, cell: { t: 'n', v: serial, z: 'yyyy-mm-dd' } });
+          return serial;
+        }
+        return rawVal;
+      }
+
+      if (target === 'New Lease Price/DPP') {
+        const cleanedNum = rawVal.replace(/[^\d.-]/g, '');
+        if (cleanedNum && /^-?\d+(\.\d+)?$/.test(cleanedNum)) {
+          const num = Number(cleanedNum);
+          if (Number.isFinite(num)) return num;
+        }
+        return rawVal;
+      }
+
+      if (target === 'Last Education') {
+        if (rawVal === '0' || rawVal.toLowerCase() === '0-jan-00') return '';
+      }
+
+      return rawVal;
+    });
+
+    aoa.push(rowArr);
+  });
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  for (let r = 1; r < aoa.length; r += 1) {
-    for (let c = 0; c < baseHeaders.length; c += 1) {
-      const val = aoa[r][c];
-      if (typeof val === 'string' && /^0\d{7,}$/.test(val)) {
-        const addr = XLSX.utils.encode_cell({ r, c });
-        if (ws[addr]) ws[addr].t = 's';
-      }
-    }
+  for (const ov of cellOverrides) {
+    const addr = XLSX.utils.encode_cell({ r: ov.r, c: ov.c });
+    ws[addr] = ov.cell;
   }
-  ws['!cols'] = baseHeaders.map((h) => ({ wch: Math.max(15, h.length + 3) }));
+  ws['!cols'] = targetHeaders.map((h) => ({ wch: Math.max(16, h.length + 4) }));
 
-  const sheetTitle = (table.activeSheet || 'Data_Bersih').slice(0, 31);
-  XLSX.utils.book_append_sheet(wb, ws, sheetTitle);
+  XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
 
   return { workbook: wb, keptCount: keptRows.length, removedCount };
 }

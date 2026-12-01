@@ -38,6 +38,7 @@ const {
   buildValidationExcelWorkbook,
   buildCleanedOriginalWorkbook,
   buildSummaryReportWorkbook,
+  LANDLINK_LEM_STANDARD_COLUMNS,
   buildRenewalNameLookup,
   buildSiapImportWorkbook,
   buildBroadcastQueue,
@@ -194,35 +195,54 @@ test('WA registration status deduplication, Excel export separation, and Broadca
   assert.equal(queue[0].deliveryState, 'GAGAL_NOMOR');
 });
 
-test('Two-output Excel export: Output 1 removes unregistered WA rows, Output 2 summarizes all numbers', () => {
+test('Two-output Excel export: Output 1 matches 18-col LEM 1.0 schema with Excel date cells & removes unregistered WA rows', () => {
   const wbIn = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(
-    wbIn,
-    XLSX.utils.aoa_to_sheet([
-      ['Project ID Reference', 'Site Name', 'New Landlord Name', 'Phone Number'],
-      ['PID-1', 'Site A', 'Pak Budi', '081211112222'],
-      ['PID-2', 'Site B', 'Ibu Sari', '081399998888'],
-      ['PID-3', 'Site C', 'Pak Andi', '021123456'],
-    ]),
-    'Kontak',
-  );
+  const wsIn = XLSX.utils.aoa_to_sheet([
+    ['PIC Area', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux'],
+    ['Project ID Reference', 'Name', 'Site Name', 'New Landlord Name', 'Phone Number', 'Renewal Start Date', 'Renewal End Date', 'NIK', 'Date of Birthday'],
+    ['PID-1', 'RENEWAL-26-001', 'Site A', 'Pak Budi', '081211112222', 46344, 49997, '3578105011700001', ''],
+    ['PID-2', 'RENEWAL-26-002', 'Site B', 'Ibu Sari', '081399998888', 46510, 49066, '3275126104690001', 25314],
+    ['PID-3', 'RENEWAL-26-003', 'Site C', 'Pak Andi', '021123456', 46346, 50728, '3301150206760001', 27913],
+  ]);
+  wsIn['F3'].z = 'd-mmm-yy';
+  wsIn['G3'].z = 'd-mmm-yy';
+  wsIn['F4'].z = 'd-mmm-yy';
+  wsIn['G4'].z = 'd-mmm-yy';
+  wsIn['I4'].z = 'd-mmm-yy';
+  wsIn['F5'].z = 'd-mmm-yy';
+  wsIn['G5'].z = 'd-mmm-yy';
+  wsIn['I5'].z = 'd-mmm-yy';
+  XLSX.utils.book_append_sheet(wbIn, wsIn, 'List 30 Nov');
+
   const parsed = parseContactSheetFromBuffer(XLSX.write(wbIn, { type: 'array', bookType: 'xlsx' }), 'data.xlsx');
+  assert.equal(parsed.rows[0]['Renewal Start Date'], '2026-11-18');
+  assert.equal(parsed.rows[1]['Date of Birthday'], '1969-04-21');
+
   const rep = runContactValidation(parsed, detectColumnsFromHeaders(parsed.headers));
   const waMap = {
     '6281211112222': 'registered',
     '6281399998888': 'unregistered',
   };
 
-  // Output 1: cleaned original columns without unregistered WA row (PID-2 removed)
+  // Output 1: 18-col LEM 1.0 schema without unregistered WA row (PID-2 removed)
   const out1 = buildCleanedOriginalWorkbook(parsed, rep, waMap);
   assert.equal(out1.keptCount, 2);
   assert.equal(out1.removedCount, 1);
-  assert.deepEqual(out1.workbook.SheetNames, ['Kontak']);
-  const out1Rows = XLSX.utils.sheet_to_json(out1.workbook.Sheets.Kontak, { header: 1 });
-  assert.deepEqual(out1Rows[0], ['Project ID Reference', 'Site Name', 'New Landlord Name', 'Phone Number']);
+  assert.deepEqual(out1.workbook.SheetNames, ['Sheet1']);
+  const out1Sheet = out1.workbook.Sheets.Sheet1;
+  const out1Rows = XLSX.utils.sheet_to_json(out1Sheet, { header: 1 });
+  assert.deepEqual(out1Rows[0], [...LANDLINK_LEM_STANDARD_COLUMNS]);
   assert.equal(out1Rows.length, 3); // header + PID-1 + PID-3
-  assert.equal(out1Rows[1][0], 'PID-1');
-  assert.equal(out1Rows[2][0], 'PID-3');
+  assert.equal(out1Rows[1][1], 'RENEWAL-26-001');
+  assert.equal(out1Rows[1][2], 'PID-1');
+  assert.equal(out1Rows[2][2], 'PID-3');
+  // Verify true Excel date serial cells & NIK DOB recovery (3578105011700001 -> 1970-11-10 -> serial 25882)
+  assert.equal(out1Sheet.G2.t, 'n');
+  assert.equal(out1Sheet.G2.z, 'yyyy-mm-dd');
+  assert.equal(out1Sheet.G2.v, 46344);
+  assert.equal(out1Sheet.O2.t, 'n');
+  assert.equal(out1Sheet.O2.z, 'yyyy-mm-dd');
+  assert.equal(out1Sheet.O2.v, 25882);
 
   // Output 2: full summary of all numbers valid or invalid
   const out2 = buildSummaryReportWorkbook(parsed, rep, waMap);
