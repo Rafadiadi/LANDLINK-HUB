@@ -199,19 +199,19 @@ test('Two-output Excel export: Output 1 matches 18-col LEM 1.0 schema with Excel
   const wbIn = XLSX.utils.book_new();
   const wsIn = XLSX.utils.aoa_to_sheet([
     ['PIC Area', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux', 'OneFlux'],
-    ['Project ID Reference', 'Name', 'Site Name', 'New Landlord Name', 'Phone Number', 'Renewal Start Date', 'Renewal End Date', 'NIK', 'Date of Birthday'],
-    ['PID-1', 'RENEWAL-26-001', 'Site A', 'Pak Budi', '081211112222', 46344, 49997, '3578105011700001', ''],
-    ['PID-2', 'RENEWAL-26-002', 'Site B', 'Ibu Sari', '081399998888', 46510, 49066, '3275126104690001', 25314],
-    ['PID-3', 'RENEWAL-26-003', 'Site C', 'Pak Andi', '021123456', 46346, 50728, '3301150206760001', 27913],
+    ['Project ID Reference', 'Name', 'Site Name', 'New Landlord Name', 'Phone Number', 'Renewal Start Date', 'Renewal End Date', 'New Lease Price/DPP', 'NIK', 'Date of Birthday', 'Batch'],
+    ['PID-1', 'RENEWAL-26-001', 'Site A', 'Pak Budi', '081211112222', 46344, 49997, ' 265,000,000 ', '3578105011700001', '', ''],
+    ['PID-2', 'RENEWAL-26-002', 'Site B', 'Ibu Sari', '081399998888', 46510, 49066, '150,000,000', '3275126104690001', 25314, 'Batch Existing'],
+    ['PID-3', 'RENEWAL-26-003', 'Site C', 'Pak Andi', '021123456', 46346, 50728, '100,000,000', '3301150206760001', 27913, 'Batch 9'],
   ]);
   wsIn['F3'].z = 'd-mmm-yy';
   wsIn['G3'].z = 'd-mmm-yy';
   wsIn['F4'].z = 'd-mmm-yy';
   wsIn['G4'].z = 'd-mmm-yy';
-  wsIn['I4'].z = 'd-mmm-yy';
+  wsIn['J4'].z = 'd-mmm-yy';
   wsIn['F5'].z = 'd-mmm-yy';
   wsIn['G5'].z = 'd-mmm-yy';
-  wsIn['I5'].z = 'd-mmm-yy';
+  wsIn['J5'].z = 'd-mmm-yy';
   XLSX.utils.book_append_sheet(wbIn, wsIn, 'List 30 Nov');
 
   const parsed = parseContactSheetFromBuffer(XLSX.write(wbIn, { type: 'array', bookType: 'xlsx' }), 'data.xlsx');
@@ -225,7 +225,7 @@ test('Two-output Excel export: Output 1 matches 18-col LEM 1.0 schema with Excel
   };
 
   // Output 1: 18-col LEM 1.0 schema without unregistered WA row (PID-2 removed)
-  const out1 = buildCleanedOriginalWorkbook(parsed, rep, waMap);
+  const out1 = buildCleanedOriginalWorkbook(parsed, rep, waMap, 'Pasca Pembayaran 30 Nov');
   assert.equal(out1.keptCount, 2);
   assert.equal(out1.removedCount, 1);
   assert.deepEqual(out1.workbook.SheetNames, ['Sheet1']);
@@ -235,8 +235,13 @@ test('Two-output Excel export: Output 1 matches 18-col LEM 1.0 schema with Excel
   assert.equal(out1Rows.length, 3); // header + PID-1 + PID-3
   assert.equal(out1Rows[1][1], 'RENEWAL-26-001');
   assert.equal(out1Rows[1][2], 'PID-1');
+  assert.equal(out1Rows[1][17], 'Pasca Pembayaran 30 Nov'); // empty Batch filled from default
   assert.equal(out1Rows[2][2], 'PID-3');
-  // Verify true Excel date serial cells & NIK DOB recovery (3578105011700001 -> 1970-11-10 -> serial 25882)
+  assert.equal(out1Rows[2][17], 'Batch 9'); // non-empty Batch preserved untouched
+  // Verify comma price format #,##0 & true Excel date serial cells & NIK DOB recovery
+  assert.equal(out1Sheet.I2.t, 'n');
+  assert.equal(out1Sheet.I2.v, 265000000);
+  assert.equal(out1Sheet.I2.z, '#,##0');
   assert.equal(out1Sheet.G2.t, 'n');
   assert.equal(out1Sheet.G2.z, 'yyyy-mm-dd');
   assert.equal(out1Sheet.G2.v, 46344);

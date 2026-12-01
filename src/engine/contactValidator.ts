@@ -410,13 +410,13 @@ export function parseContactSheetFromBuffer(
         if ((isDateFmt || isDateColHeader) && cell.v >= 19000 && cell.v <= 90000) {
           const iso = excelSerialToIsoDate(cell.v);
           if (iso) val = iso;
-        } else if (isDateFmt && cell.v === 0) {
+        } else if (isDateFmt && isDateColHeader && cell.v === 0) {
           val = '';
         } else if (Number.isInteger(cell.v) && Math.abs(cell.v) <= Number.MAX_SAFE_INTEGER) {
           val = String(cell.v);
         }
       } else if (val.toLowerCase() === '0-jan-00') {
-        val = '';
+        val = '0';
       }
 
       obj[h] = val;
@@ -759,6 +759,26 @@ function resolveSourceColumnsForLem(
   return matches;
 }
 
+function parseLeasePriceNumber(rawVal: string): number | null {
+  const s = rawVal.trim();
+  if (!s) return null;
+  // Strip currency prefix / spaces
+  const stripped = s.replace(/[^\d.,-]/g, '');
+  if (!stripped) return null;
+  // Handle Indonesian dot thousand separators (e.g. 45.000.000) or comma thousand separators (265,000,000)
+  let normalized = stripped;
+  if (/^\d{1,3}(\.\d{3})+$/.test(stripped)) {
+    normalized = stripped.replace(/\./g, '');
+  } else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(stripped)) {
+    normalized = stripped.replace(/,/g, '');
+  } else {
+    normalized = stripped.replace(/,/g, '');
+  }
+  if (!/^-?\d+(\.\d+)?$/.test(normalized)) return null;
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : null;
+}
+
 /**
  * Output 1: Standardized 18-column LEM 1.0 workbook with rows marked as unregistered on WhatsApp removed.
  */
@@ -766,9 +786,15 @@ export function buildCleanedOriginalWorkbook(
   table: ParsedSheetTable,
   report: ValidationReport,
   waStatusMap: Record<string, WaRegistrationStatus> = {},
+  defaultBatchName?: string,
 ): { workbook: XLSX.WorkBook; keptCount: number; removedCount: number } {
   const wb = XLSX.utils.book_new();
   const targetHeaders = [...LANDLINK_LEM_STANDARD_COLUMNS];
+  const fallbackBatch =
+    (defaultBatchName ?? '').trim() ||
+    table.fileName.replace(/\.[^.]+$/, '').trim() ||
+    table.activeSheet ||
+    'Batch 1';
 
   const keptRows = report.rows.filter((r) => {
     if (r.issueKind !== 'valid' || !r.normalizedPhone) return true;
@@ -824,8 +850,10 @@ export function buildCleanedOriginalWorkbook(
       }
 
       if (target === 'Phone Number') {
-        const phoneOut = rawVal || item.rawPhone || item.normalizedPhone || '-';
-        cellOverrides.push({ r, c, cell: { t: 's', v: phoneOut, z: '@' } });
+        const phoneOut = rawVal || item.rawPhone;
+        if (phoneOut) {
+          cellOverrides.push({ r, c, cell: { t: 's', v: phoneOut, z: '@' } });
+        }
         return phoneOut;
       }
 
@@ -850,16 +878,16 @@ export function buildCleanedOriginalWorkbook(
       }
 
       if (target === 'New Lease Price/DPP') {
-        const cleanedNum = rawVal.replace(/[^\d.-]/g, '');
-        if (cleanedNum && /^-?\d+(\.\d+)?$/.test(cleanedNum)) {
-          const num = Number(cleanedNum);
-          if (Number.isFinite(num)) return num;
+        const num = parseLeasePriceNumber(rawVal);
+        if (num !== null) {
+          cellOverrides.push({ r, c, cell: { t: 'n', v: num, z: '#,##0' } });
+          return num;
         }
         return rawVal;
       }
 
-      if (target === 'Last Education') {
-        if (rawVal === '0' || rawVal.toLowerCase() === '0-jan-00') return '';
+      if (target === 'Batch') {
+        return rawVal || fallbackBatch;
       }
 
       return rawVal;

@@ -122,6 +122,7 @@ export default function ValidatorWorkspace({
     note: string;
   } | null>(null);
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+  const [defaultBatchName, setDefaultBatchName] = useState('');
   const stopAutoRef = useRef(false);
 
   const refreshBridgeStatus = async (urlOverride?: string) => {
@@ -157,6 +158,7 @@ export default function ValidatorWorkspace({
       const tbl = parseContactSheetFromBuffer(buf, file.name);
       const cols = detectColumnsFromHeaders(tbl.headers);
       const rep = runContactValidation(tbl, cols);
+      setDefaultBatchName(file.name.replace(/\.[^.]+$/, ''));
       onLoadedTable(tbl, cols, rep);
       if (secondTable && secondCols) {
         setTwoFileConflicts(compareTwoContactFiles(tbl, cols, secondTable, secondCols));
@@ -200,6 +202,7 @@ export default function ValidatorWorkspace({
     const tbl = parseContactSheetFromBuffer(buf, 'Contoh_Kontak_Demo.xlsx');
     const cols = detectColumnsFromHeaders(tbl.headers);
     const rep = runContactValidation(tbl, cols);
+    setDefaultBatchName('Contoh_Kontak_Demo');
     onLoadedTable(tbl, cols, rep);
     setErrorMsg(null);
   };
@@ -209,7 +212,7 @@ export default function ValidatorWorkspace({
   const handleExportOutput1 = () => {
     if (!activeTable || !report) return;
     const stem = getOutputStem(activeTable.fileName);
-    const res = buildCleanedOriginalWorkbook(activeTable, report, waStatusMap);
+    const res = buildCleanedOriginalWorkbook(activeTable, report, waStatusMap, defaultBatchName);
     XLSX.writeFile(res.workbook, `${stem}_1_SIAP_IMPORT_LEM.xlsx`);
     setExportFeedback(
       `Output 1 terdownload (18 kolom baku LEM 1.0): ${res.keptCount} baris dipertahankan (${res.removedCount} nomor Tidak Terdaftar WA dihilangkan).`,
@@ -229,7 +232,7 @@ export default function ValidatorWorkspace({
   const handleExportBothOutputs = () => {
     if (!activeTable || !report) return;
     const stem = getOutputStem(activeTable.fileName);
-    const res1 = buildCleanedOriginalWorkbook(activeTable, report, waStatusMap);
+    const res1 = buildCleanedOriginalWorkbook(activeTable, report, waStatusMap, defaultBatchName);
     const wb2 = buildSummaryReportWorkbook(activeTable, report, waStatusMap);
 
     XLSX.writeFile(res1.workbook, `${stem}_1_SIAP_IMPORT_LEM.xlsx`);
@@ -972,6 +975,17 @@ export default function ValidatorWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
+                <span>Batch:</span>
+                <input
+                  type="text"
+                  value={defaultBatchName}
+                  onChange={(e) => setDefaultBatchName(e.target.value)}
+                  placeholder="Isi otomatis jika kosong"
+                  className="font-mono-lh w-40 bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
+                  title="Dipakai mengisi kolom Batch jika di file Excel kosong (wajib di LEM 1.0)"
+                />
+              </label>
               <button
                 type="button"
                 onClick={handleExportBothOutputs}
